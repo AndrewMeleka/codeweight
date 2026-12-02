@@ -1,2 +1,4 @@
 testdata/
-.codeweight/
+web/dist/
+pnpm-lock.yaml
+go.sum

@@ -26,6 +26,8 @@ func TestCheckFileEdgeCases(t *testing.T) {
 		{"letters only is not base64", EmbeddedData{}, "a.go", "s := \"" + strings.Repeat("x", 300) + "\"\n", 80, 0},
 		{"base64 blob", EmbeddedData{}, "a.go", "s := \"" + b64 + "\"\n", 400, 1},
 		{"data file is not checked", EmbeddedData{}, "a.json", "\"" + b64 + "\"\n", 400, 0},
+		{"jsx svg component is code", EmbeddedData{}, "a.tsx", "<svg width={w}>\n" + strings.Repeat("  <rect x={x} y={y} width={w} height={h} />\n", 40) + "</svg>\n", 300, 0},
+		{"static svg", EmbeddedData{}, "a.tsx", "<svg>\n" + strings.Repeat("  <path d=\"M0 0 L10 10 Z\" fill=\"#fff\"/>\n", 40) + "</svg>\n", 300, 1},
 		{"small svg is fine", EmbeddedData{}, "a.tsx", "<svg><path d=\"M0 0\"/></svg>\n", 10, 0},
 		{"long line", EmbeddedData{}, "a.py", "x = 1  # " + strings.Repeat("word ", 120) + "\n", 150, 1},
 		{"agent config under limit", BigAgentConfig{}, "AGENTS.md", "x", 1999, 0},

@@ -79,7 +79,7 @@ func (r EmbeddedData) CheckFile(f *model.File, content []byte, cfg model.Config)
 	}
 
 	var (
-		inSVG                  bool
+		inSVG, svgDynamic      bool
 		svgStart, svgBytes     int
 		litStart, litN, litLen int
 	)
@@ -99,13 +99,15 @@ func (r EmbeddedData) CheckFile(f *model.File, content []byte, cfg model.Config)
 
 		lower := bytes.ToLower(line)
 		if !inSVG && bytes.Contains(lower, []byte("<svg")) {
-			inSVG, svgStart, svgBytes = true, ln, 0
+			inSVG, svgDynamic, svgStart, svgBytes = true, false, ln, 0
 		}
 		if inSVG {
 			svgBytes += len(line) + 1
+			// JSX/template expressions mean the SVG is UI code, not pasted data.
+			svgDynamic = svgDynamic || bytes.ContainsAny(line, "{}")
 			if bytes.Contains(lower, []byte("</svg>")) {
 				inSVG = false
-				if svgBytes >= minBlobBytes {
+				if svgBytes >= minBlobBytes && !svgDynamic {
 					add("svg", svgStart, svgBytes)
 				}
 			}
