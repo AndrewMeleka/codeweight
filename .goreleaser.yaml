@@ -1,4 +1,9 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Release: git tag v0.1.0 && git push origin v0.1.0  (CI does the rest)
+# Homebrew:
+#   brew tap AndrewMeleka/codeweight https://github.com/AndrewMeleka/codeweight
+#   brew install --cask AndrewMeleka/codeweight/codeweight
 version: 2
 project_name: codeweight
 
@@ -25,8 +30,33 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # Version-free names so install.sh can build them:
+    #   codeweight_linux_amd64.tar.gz, codeweight_windows_amd64.zip
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE, README.md]
+
+homebrew_casks:
+  - name: codeweight
+    ids: [default]
+    repository:
+      owner: AndrewMeleka
+      name: codeweight
+      branch: main
+    directory: Casks
+    homepage: https://github.com/AndrewMeleka/codeweight
+    description: Find what makes a codebase heavy for AI coding tools
+    binaries: [codeweight]
+    commit_author:
+      name: goreleaserbot
+      email: bot@goreleaser.com
+    commit_msg_template: "brew: codeweight {{ .Tag }}"
+
+release:
+  github:
+    owner: AndrewMeleka
+    name: codeweight
+  prerelease: auto
+  name_template: "v{{ .Version }}"
 
 checksum:
   name_template: checksums.txt

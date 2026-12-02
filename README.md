@@ -19,6 +19,19 @@ and the tokenizer is embedded.
 go install github.com/AndrewMeleka/codeweight/cmd/codeweight@latest
 ```
 
+With Homebrew:
+
+```sh
+brew tap AndrewMeleka/codeweight https://github.com/AndrewMeleka/codeweight
+brew install --cask AndrewMeleka/codeweight/codeweight
+```
+
+With the install script (Linux/macOS, prebuilt binary):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AndrewMeleka/codeweight/main/install.sh | sh
+```
+
 Or download a binary for Linux, macOS or Windows (amd64/arm64) from
 [Releases](https://github.com/AndrewMeleka/codeweight/releases).
 
