@@ -44,8 +44,7 @@ func Execute() int {
 // NewRoot builds the command tree.
 func NewRoot() *cobra.Command {
 	var sf scanFlags
-	var port int
-	var noOpen bool
+	var srv serveFlags
 	root := &cobra.Command{
 		Use:   "codeweight [path]",
 		Short: "Find what makes a codebase heavy for AI coding tools",
@@ -57,7 +56,7 @@ func NewRoot() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return serve(cmd, pathArg(args), sf, port, noOpen)
+			return serve(cmd, pathArg(args), sf, srv)
 		},
 	}
 	pf := root.PersistentFlags()
@@ -66,8 +65,10 @@ func NewRoot() *cobra.Command {
 	pf.BoolVar(&sf.noCache, "no-cache", false, "do not read or write .codeweight/")
 	pf.BoolVarP(&sf.verbose, "verbose", "v", false, "print scan and cache statistics to stderr")
 	root.MarkFlagsMutuallyExclusive("fresh", "no-cache")
-	root.Flags().IntVar(&port, "port", 7777, "port for the dashboard server")
-	root.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
+	root.Flags().StringVar(&srv.host, "host", "127.0.0.1", "address for the dashboard server to listen on (0.0.0.0 for all interfaces)")
+	root.Flags().IntVar(&srv.port, "port", 7777, "port for the dashboard server")
+	root.Flags().StringSliceVar(&srv.allowHosts, "allow-host", nil, "extra Host name the dashboard answers to, e.g. behind a reverse proxy (repeatable)")
+	root.Flags().BoolVar(&srv.noOpen, "no-open", false, "do not open the browser")
 
 	root.AddCommand(reportCmd(&sf), ciCmd(&sf), ignoreCmd(&sf), cacheCmd())
 	return root

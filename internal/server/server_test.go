@@ -69,18 +69,44 @@ func TestRoutes(t *testing.T) {
 }
 
 func TestListenFallsBack(t *testing.T) {
-	a, err := Listen(0)
+	a, err := Listen("", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
 	busy := a.Addr().(*net.TCPAddr).Port
-	b, err := Listen(busy)
+	b, err := Listen("", busy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
 	if b.Addr().(*net.TCPAddr).Port == busy {
 		t.Error("expected a different port")
+	}
+}
+
+func TestAllowHost(t *testing.T) {
+	ui := fstest.MapFS{"index.html": {Data: []byte("<html>shell</html>")}}
+	h := Handler(&report.Report{Project: "demo", Root: "/nonexistent"}, ui, "dash.example.com")
+	for host, code := range map[string]int{
+		"dash.example.com":     200,
+		"DASH.example.com:443": 200,
+		"localhost:7777":       200,
+		"evil.example.com":     403,
+	} {
+		if res := get(t, h, "/api/report", host); res.StatusCode != code {
+			t.Errorf("host %s: got %d, want %d", host, res.StatusCode, code)
+		}
+	}
+}
+
+func TestListenHost(t *testing.T) {
+	ln, err := Listen("0.0.0.0", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if ip := ln.Addr().(*net.TCPAddr).IP; !ip.IsUnspecified() {
+		t.Errorf("bound to %s, want all interfaces", ip)
 	}
 }

@@ -40,6 +40,7 @@ Or download a binary for Linux, macOS or Windows (amd64/arm64) from
 ```sh
 codeweight [path]                       # scan, start the dashboard, open the browser
   --port 7777 --no-open --threshold 8000
+  --host 0.0.0.0 --allow-host dash.example.com   # serve beyond localhost, e.g. behind a proxy
 
 codeweight report [path] --format json|md|html -o file
 codeweight ci [path] --min-score 70     # exit 1 if the health score is below

@@ -1,17 +1,17 @@
-// Package server serves the dashboard and the report API on localhost.
+// Package server serves the dashboard and the report API, on localhost by default.
 package server
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"os/exec"
 	"path"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +20,8 @@ import (
 )
 
 // Handler returns the HTTP handler for a report. ui holds the built dashboard.
-func Handler(r *report.Report, ui fs.FS) http.Handler {
+// Requests are accepted only for loopback hosts and the names in allowHosts.
+func Handler(r *report.Report, ui fs.FS, allowHosts ...string) http.Handler {
 	mux := http.NewServeMux()
 	reportJSON, _ := json.Marshal(r)
 
@@ -62,19 +63,25 @@ func Handler(r *report.Report, ui fs.FS) http.Handler {
 		}
 		files.ServeHTTP(w, req)
 	})
-	return localOnly(securityHeaders(mux))
+	return allowedHostsOnly(allowHosts, securityHeaders(mux))
 }
 
-// localOnly rejects requests whose Host is not a loopback name, which blocks
-// DNS-rebinding attacks from web pages against this local server.
-func localOnly(next http.Handler) http.Handler {
+// allowedHostsOnly rejects requests whose Host is neither a loopback name nor
+// one of allow, which blocks DNS-rebinding attacks from web pages against this
+// server. allow names hosts that reach it on purpose, such as a reverse proxy.
+func allowedHostsOnly(allow []string, next http.Handler) http.Handler {
+	allowed := make(map[string]bool, len(allow))
+	for _, a := range allow {
+		allowed[strings.ToLower(strings.Trim(a, "[]"))] = true
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		host = strings.Trim(host, "[]")
-		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		host = strings.ToLower(strings.Trim(host, "[]"))
+		ip := net.ParseIP(host)
+		if host != "localhost" && (ip == nil || !ip.IsLoopback()) && !allowed[host] {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
@@ -93,11 +100,15 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// Listen binds to 127.0.0.1 on port, trying the next ports if it is taken.
-func Listen(port int) (net.Listener, error) {
+// Listen binds to host on port, trying the next ports if it is taken. An empty
+// host means 127.0.0.1.
+func Listen(host string, port int) (net.Listener, error) {
+	if host == "" {
+		host = "127.0.0.1"
+	}
 	var lastErr error
 	for p := port; p < port+20; p++ {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(p)))
 		if err == nil {
 			return ln, nil
 		}
