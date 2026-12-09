@@ -1,5 +1,5 @@
-// Package report aggregates analysis results into the JSON report model,
-// computes health scores and renders the report in several formats.
+// Package report aggregates analysis results and renders them as a
+// self-contained HTML page and a Markdown report.
 package report
 
 import (
@@ -12,113 +12,57 @@ import (
 	"github.com/AndrewMeleka/codeweight/internal/version"
 )
 
-// SchemaVersion is the version of the JSON report format.
-const SchemaVersion = 1
-
-// Report is the full JSON model served at /api/report and written by
-// `codeweight report --format json`.
+// Report is everything the HTML and Markdown outputs show.
 type Report struct {
-	SchemaVersion   int             `json:"schemaVersion"`
-	Version         string          `json:"version"`
-	Project         string          `json:"project"`
-	Root            string          `json:"root"`
-	GeneratedAt     time.Time       `json:"generatedAt"`
-	Tokenizer       string          `json:"tokenizer"`
-	Config          model.Config    `json:"config"`
-	Totals          Totals          `json:"totals"`
-	Scores          Scores          `json:"scores"`
-	Findings        []model.Finding `json:"findings"`
-	Files           []FileSummary   `json:"files"`
-	Folders         []Breakdown     `json:"folders"`
-	Extensions      []Breakdown     `json:"extensions"`
-	AIIgnoreFiles   []string        `json:"aiIgnoreFiles"`
-	SuggestedIgnore string          `json:"suggestedIgnore"`
-	Stats           analyze.Stats   `json:"stats"`
-	Warnings        []string        `json:"warnings,omitempty"`
+	Version     string        `json:"version"`
+	Project     string        `json:"project"`
+	GeneratedAt time.Time     `json:"generatedAt"`
+	Tokenizer   string        `json:"tokenizer"`
+	IgnoreFiles []string      `json:"ignoreFiles"`
+	Totals      Totals        `json:"totals"`
+	Files       []model.File  `json:"files"` // sorted by tokens, descending
+	Folders     []Breakdown   `json:"folders"`
+	Extensions  []Breakdown   `json:"extensions"`
+	Stats       analyze.Stats `json:"stats"`
+	Warnings    []string      `json:"warnings,omitempty"`
 }
 
 // Totals are project-wide sums.
 type Totals struct {
-	Tokens int `json:"tokens"`
-	Files  int `json:"files"`
-	Lines  int `json:"lines"`
-	Bytes  int `json:"bytes"`
-	// TokensSaved is the potential saving: the largest saving per file, summed.
-	// Project-level findings (no file) are excluded because they summarise
-	// file findings (e.g. missing-ai-ignore), except folder findings.
-	TokensSaved int `json:"tokensSaved"`
+	Tokens int   `json:"tokens"`
+	Files  int   `json:"files"`
+	Lines  int   `json:"lines"`
+	Bytes  int64 `json:"bytes"`
 }
 
-// FileSummary is one row of the file table.
-type FileSummary struct {
-	Path      string `json:"path"`
-	Ext       string `json:"ext"`
-	Tokens    int    `json:"tokens"`
-	Lines     int    `json:"lines"`
-	Size      int64  `json:"size"`
-	Severity  string `json:"severity,omitempty"` // worst finding severity
-	Findings  int    `json:"findings"`
-	AIIgnored bool   `json:"aiIgnored,omitempty"`
-}
-
-// Breakdown aggregates tokens by folder or extension.
+// Breakdown aggregates files by top-level folder or by extension.
 type Breakdown struct {
 	Name   string `json:"name"`
 	Tokens int    `json:"tokens"`
 	Files  int    `json:"files"`
 	Lines  int    `json:"lines"`
+	Bytes  int64  `json:"bytes"`
 }
 
 // Build assembles a Report from an analysis result.
 func Build(res *analyze.Result, tokenizer string, now time.Time) *Report {
 	p := res.Project
 	r := &Report{
-		SchemaVersion: SchemaVersion,
-		Version:       version.Version,
-		Project:       p.Name,
-		Root:          p.Root,
-		GeneratedAt:   now.UTC(),
-		Tokenizer:     tokenizer,
-		Config:        p.Config,
-		Findings:      res.Findings,
-		AIIgnoreFiles: p.AIIgnoreFiles,
-		Stats:         res.Stats,
+		Version:     version.Version,
+		Project:     p.Name,
+		GeneratedAt: now,
+		Tokenizer:   tokenizer,
+		IgnoreFiles: p.IgnoreFiles,
+		Stats:       res.Stats,
+		Files:       make([]model.File, 0, len(p.Files)),
 	}
-	if r.Findings == nil {
-		r.Findings = []model.Finding{}
-	}
-	if r.AIIgnoreFiles == nil {
-		r.AIIgnoreFiles = []string{}
-	}
-
-	worst := map[string]string{}
-	count := map[string]int{}
-	savedPerFile := map[string]int{}
-	for _, f := range r.Findings {
-		if model.SeverityRank(f.Severity) > model.SeverityRank(worst[f.File]) {
-			worst[f.File] = f.Severity
-		}
-		count[f.File]++
-		if f.File != "" && f.TokensSaved > savedPerFile[f.File] {
-			savedPerFile[f.File] = f.TokensSaved
-		}
-	}
-	for _, n := range savedPerFile {
-		r.Totals.TokensSaved += n
-	}
-
 	folders := map[string]*Breakdown{}
 	exts := map[string]*Breakdown{}
-	r.Files = make([]FileSummary, 0, len(p.Files))
 	for _, f := range p.Files {
 		r.Totals.Tokens += f.Tokens
 		r.Totals.Lines += f.Lines
-		r.Totals.Bytes += int(f.Size)
-		r.Files = append(r.Files, FileSummary{
-			Path: f.Path, Ext: f.Ext, Tokens: f.Tokens, Lines: f.Lines, Size: f.Size,
-			Severity: worst[f.Path], Findings: count[f.Path],
-			AIIgnored: p.AIIgnored != nil && p.AIIgnored(f.Path, false),
-		})
+		r.Totals.Bytes += f.Size
+		r.Files = append(r.Files, *f)
 		top := "."
 		if i := strings.IndexByte(f.Path, '/'); i >= 0 {
 			top = f.Path[:i]
@@ -127,10 +71,9 @@ func Build(res *analyze.Result, tokenizer string, now time.Time) *Report {
 		add(exts, f.Ext, f)
 	}
 	r.Totals.Files = len(p.Files)
+	sort.SliceStable(r.Files, func(i, j int) bool { return r.Files[i].Tokens > r.Files[j].Tokens })
 	r.Folders = sorted(folders)
 	r.Extensions = sorted(exts)
-	r.Scores = Score(r.Findings, r.Totals.Tokens)
-	r.SuggestedIgnore = SuggestIgnore(p, r.Findings)
 	return r
 }
 
@@ -142,6 +85,7 @@ func add(m map[string]*Breakdown, key string, f *model.File) {
 	}
 	b.Tokens += f.Tokens
 	b.Lines += f.Lines
+	b.Bytes += f.Size
 	b.Files++
 }
 
@@ -156,14 +100,5 @@ func sorted(m map[string]*Breakdown) []Breakdown {
 		}
 		return out[i].Name < out[j].Name
 	})
-	return out
-}
-
-// FindingCounts returns the number of findings per rule.
-func (r *Report) FindingCounts() map[string]int {
-	out := map[string]int{}
-	for _, f := range r.Findings {
-		out[f.RuleID]++
-	}
 	return out
 }

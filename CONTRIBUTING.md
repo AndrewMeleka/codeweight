@@ -6,7 +6,6 @@ Thanks for helping! Issues and pull requests are welcome.
 
 - Go (version in `go.mod`)
 - [golangci-lint](https://golangci-lint.run/) v2
-- Node 22 and pnpm, only if you change the dashboard in `web/`
 
 ```sh
 git clone https://github.com/AndrewMeleka/codeweight
@@ -17,22 +16,16 @@ go run ./cmd/codeweight .
 
 ## Guidelines
 
-- **Keep it offline.** codeweight must never make network calls. The dashboard
-  must not load anything from a CDN.
+- **Keep it offline.** codeweight must never make network calls, and the
+  generated `index.html` must stay one self-contained file: no CDN, no external
+  assets, no `fetch`.
 - **Keep dependencies minimal.** If a PR adds a Go module, explain why the
-  standard library is not enough.
-- **Every rule gets table-driven tests** in `internal/rules/rules_test.go`, using
-  the projects in `testdata/` (or a new small one). See "Adding a rule" in the
-  README.
-- **Findings must be actionable.** Each one needs a clear message, a concrete fix
-  and an honest `TokensSaved` estimate.
-- If you change the score formula, update `report.Score`, its tests and the README
-  together.
-- If you change the cache format, bump `cache.SchemaVersion`.
-- If you change the dashboard, run `make web` and commit `web/dist`. CI checks
-  that it is up to date.
-- Before pushing, run `make check`: `go vet`, `golangci-lint run`, `go test -race`,
-  `tsc` and the web tests must all pass.
+  standard library is not enough. The page is plain HTML, CSS and JavaScript in
+  `internal/report/report.html`, so there is no frontend toolchain.
+- **Ignored means not counted.** Anything matched by `.gitignore` or an AI ignore
+  file must never be read or show up in any number.
+- Before pushing, run `make check`: `go vet`, `golangci-lint run` and
+  `go test -race` must all pass.
 
 ## Commit messages
 

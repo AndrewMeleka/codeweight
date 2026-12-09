@@ -1,4 +1,2 @@
 testdata/
-web/dist/
-pnpm-lock.yaml
 go.sum

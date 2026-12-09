@@ -15,10 +15,9 @@ const MaxFileSize = 5 << 20
 
 // Entry is a candidate file found by Walk. Content has not been read yet.
 type Entry struct {
-	Rel     string // slash-separated, relative to root
-	Abs     string
-	Size    int64
-	ModTime int64 // unix nanoseconds
+	Rel  string // slash-separated, relative to root
+	Abs  string
+	Size int64
 }
 
 // Skipped counts files that were excluded and why.
@@ -30,14 +29,19 @@ type Skipped struct {
 }
 
 // Walk lists every candidate file under root, honouring .gitignore files
-// (nested ones included), AlwaysSkipDirs, symlinks (skipped) and MaxFileSize.
-func Walk(root string) ([]Entry, Skipped, error) {
+// (nested ones included), extra (e.g. the AI ignore files from LoadAIIgnore),
+// AlwaysSkipDirs, symlinks (skipped) and MaxFileSize. Ignored directories are
+// pruned and ignored files are only counted in Skipped.Ignored.
+func Walk(root string, extra Matchers) ([]Entry, Skipped, error) {
 	var (
 		entries []Entry
 		skipped Skipped
 		gi      = map[string]matcher{} // dir -> its .gitignore
 	)
 	ignored := func(rel string, isDir bool) bool {
+		if extra.Match(rel, isDir) {
+			return true
+		}
 		dirs := append([]string{"."}, parentDirs(rel)...)
 		for _, d := range dirs {
 			if m, ok := gi[d]; ok && m.match(rel, isDir) {
@@ -94,7 +98,7 @@ func Walk(root string) ([]Entry, Skipped, error) {
 			skipped.TooLarge++
 			return nil
 		}
-		entries = append(entries, Entry{Rel: rel, Abs: abs, Size: info.Size(), ModTime: info.ModTime().UnixNano()})
+		entries = append(entries, Entry{Rel: rel, Abs: abs, Size: info.Size()})
 		return nil
 	})
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Rel < entries[j].Rel })

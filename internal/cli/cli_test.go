@@ -2,8 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +10,7 @@ import (
 	"github.com/AndrewMeleka/codeweight/internal/testutil"
 )
 
-func exec(t *testing.T, args ...string) (string, string, error) {
+func run(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	cmd := NewRoot()
 	var out, errb bytes.Buffer
@@ -23,116 +21,70 @@ func exec(t *testing.T, args ...string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
-func noisyProject(t *testing.T) string {
+func project(t *testing.T) string {
 	return testutil.WriteTree(t, map[string]string{
 		"main.go":           "package main\n\nfunc main() {}\n",
-		"package-lock.json": strings.Repeat("{\"a\": \"b\"},\n", 2000),
-		"web/app.min.js":    "var a=1;",
+		"package-lock.json": strings.Repeat("{\"a\": \"b\"},\n", 200),
+		".claudeignore":     "package-lock.json\n",
 	})
 }
 
-func TestReportJSON(t *testing.T) {
-	root := noisyProject(t)
-	out, _, err := exec(t, "report", root, "--format", "json")
-	if err != nil {
-		t.Fatal(err)
+func historyDirs(t *testing.T, root string) int {
+	t.Helper()
+	ents, _ := os.ReadDir(filepath.Join(root, ".codeweight", "history"))
+	return len(ents)
+}
+
+func TestBuild(t *testing.T) {
+	root := project(t)
+	for _, args := range [][]string{{root}, {"build", root}} {
+		out, _, err := run(t, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "in 2 files") { // package-lock.json is AI-ignored
+			t.Errorf("summary:\n%s", out)
+		}
 	}
-	var r struct {
-		Totals struct{ Files int }
-		Scores struct{ Overall int }
-	}
-	if err := json.Unmarshal([]byte(out), &r); err != nil {
-		t.Fatalf("bad json: %v", err)
-	}
-	if r.Totals.Files != 3 {
-		t.Errorf("files = %d", r.Totals.Files)
-	}
-	for _, p := range []string{"meta.json", "last-report.json", "cache/files.json", ".gitignore"} {
+	for _, p := range []string{"index.html", "report.md"} {
 		if _, err := os.Stat(filepath.Join(root, ".codeweight", p)); err != nil {
 			t.Errorf("missing %s", p)
 		}
 	}
-	h, _ := os.ReadDir(filepath.Join(root, ".codeweight", "history"))
-	if len(h) != 1 {
-		t.Errorf("history entries = %d", len(h))
+	md, _ := os.ReadFile(filepath.Join(root, ".codeweight", "report.md"))
+	if strings.Contains(string(md), "package-lock.json") {
+		t.Error("ignored file in report.md")
+	}
+	if n := historyDirs(t, root); n != 2 {
+		t.Errorf("history folders = %d, want 2", n)
 	}
 }
 
-func TestReportToFile(t *testing.T) {
-	root := noisyProject(t)
-	out := filepath.Join(t.TempDir(), "r.md")
-	if _, _, err := exec(t, "report", root, "--format", "md", "-o", out, "--no-cache"); err != nil {
+func TestNoHistory(t *testing.T) {
+	root := project(t)
+	if _, _, err := run(t, root, "--no-history"); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(out)
-	if !strings.HasPrefix(string(b), "# codeweight report") {
-		t.Errorf("md = %.80s", b)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".codeweight")); !os.IsNotExist(err) {
-		t.Error("--no-cache must not create .codeweight")
+	if n := historyDirs(t, root); n != 0 {
+		t.Errorf("history folders = %d, want 0", n)
 	}
 }
 
-func TestCI(t *testing.T) {
-	root := noisyProject(t)
-	tests := []struct {
-		min  string
-		code int
-	}{{"0", 0}, {"100", 1}}
-	for _, tt := range tests {
-		_, _, err := exec(t, "ci", root, "--min-score", tt.min)
-		code := 0
-		var ee *ExitError
-		if errors.As(err, &ee) {
-			code = ee.Code
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		if code != tt.code {
-			t.Errorf("min %s: exit %d, want %d", tt.min, code, tt.code)
-		}
-	}
-}
-
-func TestIgnoreAndCacheClear(t *testing.T) {
-	root := noisyProject(t)
-	out, _, err := exec(t, "ignore", root)
-	if err != nil {
+func TestServeOpensFile(t *testing.T) {
+	root := project(t)
+	var opened string
+	openBrowser = func(u string) error { opened = u; return nil }
+	t.Cleanup(func() { openBrowser = OpenBrowser })
+	if _, _, err := run(t, "serve", root); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "\npackage-lock.json\n") || !strings.Contains(out, "\n*.min.js\n") {
-		t.Errorf("ignore output:\n%s", out)
-	}
-	if _, _, err := exec(t, "cache", "clear", root); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".codeweight")); !os.IsNotExist(err) {
-		t.Error(".codeweight not removed")
+	if !strings.HasPrefix(opened, "file://") || !strings.HasSuffix(opened, "/.codeweight/index.html") {
+		t.Errorf("opened %q", opened)
 	}
 }
 
-func TestFreshKeepsHistory(t *testing.T) {
-	root := noisyProject(t)
-	for i := 0; i < 2; i++ {
-		args := []string{"report", root}
-		if i == 1 {
-			args = append(args, "--fresh", "-v")
-		}
-		if _, _, err := exec(t, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h, _ := os.ReadDir(filepath.Join(root, ".codeweight", "history"))
-	if len(h) != 2 {
-		t.Errorf("history entries = %d, want 2", len(h))
-	}
-}
-
-func TestFlagConflictsAndBadPath(t *testing.T) {
-	if _, _, err := exec(t, "report", ".", "--fresh", "--no-cache"); err == nil {
-		t.Error("expected error for --fresh with --no-cache")
-	}
-	if _, _, err := exec(t, "report", filepath.Join(t.TempDir(), "missing")); err == nil {
+func TestBadPath(t *testing.T) {
+	if _, _, err := run(t, filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Error("expected error for missing path")
 	}
 }

@@ -34,29 +34,3 @@ jobs:
         with:
           version: latest
 
-  web:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
-      - name: web/dist is up to date
-        run: |
-          if [ -n "$(git status --porcelain dist)" ]; then
-            git status --porcelain dist
-            echo "::error::web/dist is stale. Run 'make web' and commit the result."
-            exit 1
-          fi

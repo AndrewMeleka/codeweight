@@ -1,35 +1,18 @@
 package report
 
 import (
-	"encoding/json"
+	_ "embed"
 	"fmt"
 	"html/template"
 	"io"
 	"strings"
-
-	"github.com/AndrewMeleka/codeweight/internal/model"
 )
 
-// Formats supported by Write.
-var Formats = []string{"json", "md", "html"}
-
-// Write renders r in the given format.
-func Write(w io.Writer, r *Report, format string) error {
-	switch format {
-	case "json":
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(r)
-	case "md", "markdown":
-		return writeMarkdown(w, r)
-	case "html":
-		return htmlTmpl.Execute(w, r)
-	}
-	return fmt.Errorf("unknown format %q (want one of %s)", format, strings.Join(Formats, ", "))
-}
+// MarkdownTopFiles is how many of the largest files report.md lists.
+const MarkdownTopFiles = 25
 
 // Num formats an integer with thousands separators.
-func Num(n int) string {
+func Num[T ~int | ~int64](n T) string {
 	s := fmt.Sprint(n)
 	neg := strings.HasPrefix(s, "-")
 	s = strings.TrimPrefix(s, "-")
@@ -46,72 +29,96 @@ func Num(n int) string {
 	return b.String()
 }
 
+// Bytes formats a byte count as B, KB, MB or GB (base 1024).
+func Bytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	v, i := float64(n)/unit, 0
+	for v >= unit && i < 2 {
+		v /= unit
+		i++
+	}
+	return fmt.Sprintf("%.1f %s", v, []string{"KB", "MB", "GB"}[i])
+}
+
+// Pct formats part/total as a percentage with one decimal.
+func Pct(part, total int) string {
+	if total <= 0 {
+		return "0.0%"
+	}
+	return fmt.Sprintf("%.1f%%", 100*float64(part)/float64(total))
+}
+
 func mdEscape(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
-func writeMarkdown(w io.Writer, r *Report) error {
+// WriteMarkdown renders r as report.md.
+func WriteMarkdown(w io.Writer, r *Report) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# codeweight report: %s\n\n", r.Project)
-	fmt.Fprintf(&b, "**Health score: %d/100**, %s tokens in %s files (tokenizer %s). Potential saving: %s tokens.\n\n",
-		r.Scores.Overall, Num(r.Totals.Tokens), Num(r.Totals.Files), r.Tokenizer, Num(r.Totals.TokensSaved))
-	b.WriteString("| Category | Score |\n|---|---|\n")
-	for _, c := range model.Categories {
-		fmt.Fprintf(&b, "| %s | %d |\n", c, r.Scores.Categories[c])
+	fmt.Fprintf(&b, "Generated %s by codeweight %s (tokenizer %s).\n\n",
+		r.GeneratedAt.Format("2006-01-02 15:04:05 MST"), r.Version, r.Tokenizer)
+	fmt.Fprintf(&b, "**%s tokens** in %s files, %s lines, %s.\n",
+		Num(r.Totals.Tokens), Num(r.Totals.Files), Num(r.Totals.Lines), Bytes(r.Totals.Bytes))
+	if len(r.IgnoreFiles) > 0 {
+		fmt.Fprintf(&b, "\nExcluded by %s and .gitignore.\n", strings.Join(r.IgnoreFiles, ", "))
 	}
-	b.WriteString("\n## Top fixes\n\n")
-	if len(r.Findings) == 0 {
-		b.WriteString("No findings. 🎉\n")
-	} else {
-		b.WriteString("| Severity | Rule | File | Tokens saved | Problem | Fix |\n|---|---|---|---:|---|---|\n")
-		for _, f := range r.Findings {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", f.Severity, f.RuleID, mdEscape(f.File),
-				Num(f.TokensSaved), mdEscape(f.Message), mdEscape(f.Fix))
+	breakdown := func(title, col string, rows []Breakdown) {
+		fmt.Fprintf(&b, "\n## %s\n\n| %s | Tokens | %% | Files | Lines | Size |\n|---|---:|---:|---:|---:|---:|\n", title, col)
+		for _, x := range rows {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", mdEscape(x.Name), Num(x.Tokens),
+				Pct(x.Tokens, r.Totals.Tokens), Num(x.Files), Num(x.Lines), Bytes(x.Bytes))
 		}
 	}
-	b.WriteString("\n## Folders\n\n| Folder | Tokens | Files |\n|---|---:|---:|\n")
-	for _, f := range r.Folders {
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", mdEscape(f.Name), Num(f.Tokens), Num(f.Files))
+	breakdown("By extension", "Extension", r.Extensions)
+	breakdown("By folder", "Folder", r.Folders)
+
+	n := min(len(r.Files), MarkdownTopFiles)
+	fmt.Fprintf(&b, "\n## Largest files (top %d of %s)\n\n| File | Ext | Tokens | %% | Lines | Size |\n|---|---|---:|---:|---:|---:|\n",
+		n, Num(len(r.Files)))
+	for _, f := range r.Files[:n] {
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", mdEscape(f.Path), mdEscape(f.Ext), Num(f.Tokens),
+			Pct(f.Tokens, r.Totals.Tokens), Num(f.Lines), Bytes(f.Size))
 	}
-	b.WriteString("\n## Extensions\n\n| Extension | Tokens | Files |\n|---|---:|---:|\n")
-	for _, f := range r.Extensions {
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", mdEscape(f.Name), Num(f.Tokens), Num(f.Files))
-	}
-	b.WriteString("\n## Suggested .claudeignore\n\n```gitignore\n" + r.SuggestedIgnore + "```\n")
 	_, err := io.WriteString(w, b.String())
 	return err
 }
 
-var htmlTmpl = template.Must(template.New("report").Funcs(template.FuncMap{"num": Num, "cats": func() []string { return model.Categories }}).Parse(`<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>codeweight: {{.Project}}</title>
-<style>
-:root{--bg:#f7f2ee;--fg:#0F3040;--muted:#464858;--accent:#A56F63;--soft:#D99B7F;--card:#fff;--line:#e5d9d1}
-@media (prefers-color-scheme:dark){:root{--bg:#0b2230;--fg:#f1e6df;--muted:#b9b4c2;--accent:#D99B7F;--soft:#A56F63;--card:#0F3040;--line:#24485a}}
-body{margin:0;font:14px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:1100px;margin:0 auto;padding:24px}
-h1{margin:0 0 4px}h2{margin-top:32px;border-bottom:1px solid var(--line);padding-bottom:4px}
-.muted{color:var(--muted)}.cards{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;min-width:110px}
-.card b{display:block;font-size:24px;color:var(--accent)}
-table{width:100%;border-collapse:collapse;background:var(--card)}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-td.n{text-align:right;font-variant-numeric:tabular-nums}
-.sev{font-weight:600;text-transform:uppercase;font-size:11px}.error{color:#c0392b}.warn{color:var(--accent)}.info{color:var(--muted)}
-pre{background:var(--card);border:1px solid var(--line);padding:12px;border-radius:8px;overflow:auto}
-</style></head><body><main>
-<h1>{{.Project}}</h1>
-<div class="muted">{{num .Totals.Tokens}} tokens · {{num .Totals.Files}} files · {{.Tokenizer}} · {{.GeneratedAt.Format "2006-01-02 15:04 UTC"}}</div>
-<div class="cards"><div class="card">Health<b>{{.Scores.Overall}}</b></div>
-{{range cats}}<div class="card">{{.}}<b>{{index $.Scores.Categories .}}</b></div>{{end}}
-<div class="card">Saveable<b>{{num .Totals.TokensSaved}}</b></div></div>
-<h2>Top fixes</h2>
-{{if .Findings}}<table><tr><th>Severity</th><th>Rule</th><th>File</th><th>Tokens saved</th><th>Problem / fix</th></tr>
-{{range .Findings}}<tr><td class="sev {{.Severity}}">{{.Severity}}</td><td>{{.RuleID}}</td><td>{{.File}}</td><td class="n">{{num .TokensSaved}}</td><td>{{.Message}}<br><span class="muted">{{.Fix}}</span></td></tr>
-{{end}}</table>{{else}}<p>No findings.</p>{{end}}
-<h2>Folders</h2><table><tr><th>Folder</th><th>Tokens</th><th>Files</th></tr>
-{{range .Folders}}<tr><td>{{.Name}}</td><td class="n">{{num .Tokens}}</td><td class="n">{{num .Files}}</td></tr>{{end}}</table>
-<h2>Extensions</h2><table><tr><th>Extension</th><th>Tokens</th><th>Files</th></tr>
-{{range .Extensions}}<tr><td>{{.Name}}</td><td class="n">{{num .Tokens}}</td><td class="n">{{num .Files}}</td></tr>{{end}}</table>
-<h2>Files</h2><table><tr><th>File</th><th>Tokens</th><th>Lines</th><th>Severity</th></tr>
-{{range .Files}}<tr><td>{{.Path}}</td><td class="n">{{num .Tokens}}</td><td class="n">{{num .Lines}}</td><td class="sev {{.Severity}}">{{.Severity}}</td></tr>{{end}}</table>
-<h2>Suggested .claudeignore</h2><pre>{{.SuggestedIgnore}}</pre>
-</main></body></html>
-`))
+//go:embed report.html
+var htmlSource string
+
+var htmlTmpl = template.Must(template.New("report").Funcs(template.FuncMap{
+	"num":   Num[int],
+	"bytes": Bytes,
+	"pct":   Pct,
+	"bar": func(part, maxV int) string { // width for an inline bar, relative to the largest row
+		if maxV <= 0 {
+			return "0%"
+		}
+		return fmt.Sprintf("%.1f%%", 100*float64(part)/float64(maxV))
+	},
+}).Parse(htmlSource))
+
+// pageData is what report.html is executed with.
+type pageData struct {
+	*Report
+	// Data is embedded as JSON for the token map and the files table:
+	// files as [path, ext, tokens, lines, size] rows to keep the page small.
+	Data pageJSON
+}
+
+type pageJSON struct {
+	Project string  `json:"project"`
+	Files   [][]any `json:"files"`
+}
+
+// WriteHTML renders r as a single self-contained HTML page: CSS, script and
+// data are inlined and nothing is fetched, so it works opened from disk.
+func WriteHTML(w io.Writer, r *Report) error {
+	d := pageData{Report: r, Data: pageJSON{Project: r.Project, Files: make([][]any, len(r.Files))}}
+	for i, f := range r.Files {
+		d.Data.Files[i] = []any{f.Path, f.Ext, f.Tokens, f.Lines, f.Size}
+	}
+	return htmlTmpl.Execute(w, d)
+}

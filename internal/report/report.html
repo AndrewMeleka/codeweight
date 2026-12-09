@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>codeweight: {{.Project}}</title>
+<style>
+:root{--bg:#f7f2ee;--fg:#0F3040;--muted:#5d5f6e;--accent:#A56F63;--card:#fff;--line:#e5d9d1;--tile:#e9dfd8}
+@media (prefers-color-scheme:dark){:root{--bg:#0b2230;--fg:#f1e6df;--muted:#a9a4b2;--accent:#D99B7F;--card:#0F3040;--line:#24485a;--tile:#1c3d4f}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1200px;margin:0 auto;padding:24px}
+h1{margin:0 0 2px;font-size:24px}
+h2{margin:36px 0 12px;font-size:17px}
+.muted{color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.card b{display:block;font-size:24px;color:var(--accent);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:0 24px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-weight:600;font-size:12px;color:var(--muted);user-select:none}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.p{white-space:normal;word-break:break-all}
+.bar{position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);opacity:.16}
+.bar span{position:relative}
+#files th[data-k]{cursor:pointer}
+#files th[data-k]:hover{color:var(--fg)}
+.tools{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+input[type=search]{flex:1;max-width:360px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
+button{padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
+#crumbs{margin-bottom:8px}
+#crumbs a{color:var(--accent);cursor:pointer;text-decoration:none}
+#crumbs a:hover{text-decoration:underline}
+#map{position:relative;height:520px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.t{position:absolute;overflow:hidden;border:1px solid var(--bg);font-size:11px;line-height:1.3;padding:2px 4px;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.35)}
+.t.dir{background:var(--tile);color:var(--fg);text-shadow:none;cursor:zoom-in;padding:0}
+.t.dir>.h{padding:1px 4px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:18px}
+.t.leaf{white-space:nowrap;text-overflow:ellipsis}
+.t.sub{cursor:zoom-in}
+.t:hover{filter:brightness(1.12)}
+#legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px}
+#legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+footer{margin:40px 0 8px;font-size:12px}
+</style></head><body><main>
+<h1>{{.Project}}</h1>
+<div class="muted">Generated {{.GeneratedAt.Format "2006-01-02 15:04:05 MST"}} · codeweight {{.Version}} · tokenizer {{.Tokenizer}}{{if .IgnoreFiles}} · excluding {{range $i, $f := .IgnoreFiles}}{{if $i}}, {{end}}{{$f}}{{end}} and .gitignore{{end}}</div>
+<div class="cards">
+<div class="card">Tokens<b>{{num .Totals.Tokens}}</b></div>
+<div class="card">Files<b>{{num .Totals.Files}}</b></div>
+<div class="card">Lines<b>{{num .Totals.Lines}}</b></div>
+<div class="card">Size<b>{{bytes .Totals.Bytes}}</b></div>
+</div>
+
+<h2>Token map</h2>
+<div id="crumbs"></div>
+<div id="map"></div>
+<div id="legend"></div>
+
+<div class="grid">
+{{$total := .Totals.Tokens}}
+<section><h2>By extension</h2>
+<table><tr><th>Extension</th><th class="n">Tokens</th><th class="n">%</th><th class="n">Files</th><th class="n">Lines</th><th class="n">Size</th></tr>
+{{$max := 0}}{{with .Extensions}}{{$max = (index . 0).Tokens}}{{end}}
+{{range .Extensions}}<tr><td class="bar"><i style="width:{{bar .Tokens $max}}"></i><span>{{.Name}}</span></td><td class="n">{{num .Tokens}}</td><td class="n">{{pct .Tokens $total}}</td><td class="n">{{num .Files}}</td><td class="n">{{num .Lines}}</td><td class="n">{{bytes .Bytes}}</td></tr>
+{{end}}</table></section>
+<section><h2>By folder</h2>
+<table><tr><th>Folder</th><th class="n">Tokens</th><th class="n">%</th><th class="n">Files</th><th class="n">Lines</th><th class="n">Size</th></tr>
+{{$max = 0}}{{with .Folders}}{{$max = (index . 0).Tokens}}{{end}}
+{{range .Folders}}<tr><td class="bar"><i style="width:{{bar .Tokens $max}}"></i><span>{{.Name}}</span></td><td class="n">{{num .Tokens}}</td><td class="n">{{pct .Tokens $total}}</td><td class="n">{{num .Files}}</td><td class="n">{{num .Lines}}</td><td class="n">{{bytes .Bytes}}</td></tr>
+{{end}}</table></section>
+</div>
+
+<h2>Files</h2>
+<div class="tools"><input type="search" id="q" placeholder="Filter by path…"><span class="muted" id="count"></span></div>
+<table id="files"><thead><tr><th data-k="0">File</th><th data-k="1">Ext</th><th class="n" data-k="2">Tokens ↓</th><th class="n">%</th><th class="n" data-k="3">Lines</th><th class="n" data-k="4">Size</th></tr></thead><tbody></tbody></table>
+<div class="tools" style="margin-top:10px"><button id="more" hidden></button></div>
+
+<footer class="muted">Skipped: {{num .Stats.Skipped.Ignored}} ignored, {{num .Stats.Skipped.Binary}} binary, {{num .Stats.Skipped.TooLarge}} too large, {{num .Stats.Skipped.Other}} other.</footer>
+</main>
+<script type="application/json" id="data">{{.Data}}</script>
+<script>
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("data").textContent);
+  var files = data.files; // [path, ext, tokens, lines, size]
+  var total = files.reduce(function (s, f) { return s + f[2]; }, 0);
+
+  function num(n) { return n.toLocaleString("en-US"); }
+  function bytes(n) {
+    if (n < 1024) return n + " B";
+    var u = ["KB", "MB", "GB"], i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < 2);
+    return n.toFixed(1) + " " + u[i];
+  }
+  function pct(n) { return total > 0 ? (100 * n / total).toFixed(1) + "%" : "0.0%"; }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  // ---- extension colours: the 10 heaviest extensions get a hue, the rest grey
+  var PALETTE = ["#2f7ebc", "#d1603d", "#3b9c6c", "#a256b4", "#c99a1d", "#cf4f84", "#2a9fa6", "#7a6bd1", "#8a8f3a", "#b06d4b"];
+  var extTokens = {};
+  files.forEach(function (f) { extTokens[f[1]] = (extTokens[f[1]] || 0) + f[2]; });
+  var extOrder = Object.keys(extTokens).sort(function (a, b) { return extTokens[b] - extTokens[a]; });
+  var colour = {};
+  extOrder.forEach(function (e, i) { colour[e] = i < PALETTE.length ? PALETTE[i] : "#8c8c8c"; });
+  var legend = document.getElementById("legend");
+  extOrder.slice(0, PALETTE.length).forEach(function (e) {
+    var s = el("span", "", e);
+    s.style.setProperty("--c", colour[e]);
+    legend.appendChild(s);
+  });
+  if (extOrder.length > PALETTE.length) {
+    var other = el("span", "", "other");
+    other.style.setProperty("--c", "#8c8c8c");
+    legend.appendChild(other);
+  }
+
+  // ---- folder tree
+  function buildTree() {
+    var root = { name: data.project, path: "", tokens: 0, files: 0, children: [], ext: {} };
+    var dirs = { "": root };
+    files.forEach(function (f) {
+      var parts = f[0].split("/"), parent = root;
+      for (var i = 0; i < parts.length - 1; i++) {
+        var p = parts.slice(0, i + 1).join("/"), d = dirs[p];
+        if (!d) {
+          d = { name: parts[i], path: p, tokens: 0, files: 0, children: [], ext: {} };
+          dirs[p] = d;
+          parent.children.push(d);
+        }
+        parent = d;
+      }
+      parent.children.push({ name: parts[parts.length - 1], path: f[0], tokens: f[2], files: 1, file: f, children: [] });
+    });
+    (function sum(n) {
+      if (n.file) return;
+      n.tokens = 0; n.files = 0;
+      n.children.forEach(function (c) {
+        sum(c);
+        n.tokens += c.tokens; n.files += c.files;
+        if (c.file) n.ext[c.file[1]] = (n.ext[c.file[1]] || 0) + c.tokens;
+        else for (var k in c.ext) n.ext[k] = (n.ext[k] || 0) + c.ext[k];
+      });
+      var best = null;
+      for (var k in n.ext) if (best === null || n.ext[k] > n.ext[best]) best = k;
+      n.mainExt = best;
+      n.children.sort(function (a, b) { return b.tokens - a.tokens || (a.name < b.name ? -1 : 1); });
+    })(root);
+    return root;
+  }
+  var tree = buildTree();
+
+  function findNode(path) {
+    if (!path) return tree;
+    var cur = tree, parts = path.split("/");
+    for (var i = 0; i < parts.length; i++) {
+      var next = null;
+      for (var j = 0; j < cur.children.length; j++) {
+        if (cur.children[j].name === parts[i] && !cur.children[j].file) { next = cur.children[j]; break; }
+      }
+      if (!next) return tree;
+      cur = next;
+    }
+    return cur;
+  }
+
+  // Squarified treemap layout (Bruls, Huizing, van Wijk 2000).
+  function squarify(nodes, x, y, w, h) {
+    var kept = nodes.filter(function (n) { return n.tokens > 0; });
+    var tot = kept.reduce(function (s, n) { return s + n.tokens; }, 0), out = [];
+    if (tot <= 0 || w <= 0 || h <= 0) return out;
+    var scale = w * h / tot, areas = kept.map(function (n) { return n.tokens * scale; });
+    function worst(sum, mn, mx, side) {
+      return Math.max(side * side * mx / (sum * sum), sum * sum / (side * side * mn));
+    }
+    var i = 0;
+    while (i < areas.length) {
+      var side = Math.min(w, h), sum = areas[i], mn = areas[i], mx = areas[i], j = i + 1, k;
+      while (j < areas.length) {
+        var a = areas[j], ns = sum + a;
+        if (worst(ns, Math.min(mn, a), Math.max(mx, a), side) > worst(sum, mn, mx, side)) break;
+        sum = ns; mn = Math.min(mn, a); mx = Math.max(mx, a); j++;
+      }
+      if (w >= h) {
+        var rw = sum / h, cy = y;
+        for (k = i; k < j; k++) { var rh = areas[k] / rw; out.push({ x: x, y: cy, w: rw, h: rh, n: kept[k] }); cy += rh; }
+        x += rw; w -= rw;
+      } else {
+        var rh2 = sum / w, cx = x;
+        for (k = i; k < j; k++) { var cw = areas[k] / rh2; out.push({ x: cx, y: y, w: cw, h: rh2, n: kept[k] }); cx += cw; }
+        y += rh2; h -= rh2;
+      }
+      i = j;
+    }
+    return out;
+  }
+
+  var map = document.getElementById("map"), crumbs = document.getElementById("crumbs");
+  function zoom(path) { location.hash = path ? "dir=" + encodeURIComponent(path) : ""; }
+  function currentDir() {
+    var m = /^#dir=(.*)$/.exec(location.hash);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  function tip(n) {
+    return (n.path || data.project) + "\n" + num(n.tokens) + " tokens (" + pct(n.tokens) + ")" +
+      (n.file ? " · " + num(n.file[3]) + " lines · " + bytes(n.file[4]) : " · " + num(n.files) + " files");
+  }
+  function place(e, r) {
+    e.style.left = r.x + "px"; e.style.top = r.y + "px";
+    e.style.width = Math.max(r.w, 0) + "px"; e.style.height = Math.max(r.h, 0) + "px";
+  }
+  function tile(r, parent, depth) {
+    var n = r.n, e;
+    if (n.file) {
+      e = el("div", "t leaf", r.w > 40 && r.h > 14 ? n.name : "");
+      e.style.background = colour[n.file[1]];
+    } else if (depth === 0 && r.w > 30 && r.h > 34) {
+      e = el("div", "t dir");
+      e.appendChild(el("div", "h", n.name + "/ · " + num(n.tokens)));
+      e.addEventListener("click", function (ev) { ev.stopPropagation(); zoom(n.path); });
+      squarify(n.children, 0, 18, r.w - 2, r.h - 20).forEach(function (c) { tile(c, e, 1); });
+    } else {
+      e = el("div", "t leaf sub", r.w > 40 && r.h > 14 ? n.name + "/" : "");
+      e.style.background = colour[n.mainExt] || "#8c8c8c";
+      e.addEventListener("click", function (ev) { ev.stopPropagation(); zoom(n.path); });
+    }
+    e.title = tip(n);
+    place(e, r);
+    parent.appendChild(e);
+  }
+  function renderMap() {
+    var node = findNode(currentDir());
+    crumbs.textContent = "";
+    var parts = node.path ? node.path.split("/") : [];
+    var link = el("a", "", data.project);
+    link.addEventListener("click", function () { zoom(""); });
+    crumbs.appendChild(link);
+    parts.forEach(function (p, i) {
+      crumbs.appendChild(document.createTextNode(" / "));
+      var path = parts.slice(0, i + 1).join("/");
+      if (i === parts.length - 1) { crumbs.appendChild(el("b", "", p)); return; }
+      var a = el("a", "", p);
+      a.addEventListener("click", function () { zoom(path); });
+      crumbs.appendChild(a);
+    });
+    crumbs.appendChild(el("span", "muted", "  " + num(node.tokens) + " tokens · " + num(node.files) + " files"));
+    map.textContent = "";
+    squarify(node.children, 0, 0, map.clientWidth, map.clientHeight).forEach(function (r) { tile(r, map, 0); });
+  }
+  window.addEventListener("hashchange", renderMap);
+  var resizeTimer;
+  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderMap, 100); });
+  renderMap();
+
+  // ---- files table
+  var LIMIT = 500, showAll = false, sortKey = 2, sortDesc = true;
+  var tbody = document.querySelector("#files tbody"), q = document.getElementById("q");
+  var more = document.getElementById("more"), count = document.getElementById("count");
+  var heads = document.querySelectorAll("#files th[data-k]");
+  var labels = Array.prototype.map.call(heads, function (h) { return h.textContent.replace(/ [↑↓]$/, ""); });
+  function renderFiles() {
+    var term = q.value.trim().toLowerCase();
+    var rows = term ? files.filter(function (f) { return f[0].toLowerCase().indexOf(term) >= 0; }) : files.slice();
+    rows.sort(function (a, b) {
+      var x = a[sortKey], y = b[sortKey], c = typeof x === "string" ? (x < y ? -1 : x > y ? 1 : 0) : x - y;
+      return sortDesc ? -c : c;
+    });
+    var shown = showAll ? rows : rows.slice(0, LIMIT), frag = document.createDocumentFragment();
+    shown.forEach(function (f) {
+      var tr = document.createElement("tr");
+      tr.appendChild(el("td", "p", f[0]));
+      tr.appendChild(el("td", "", f[1]));
+      tr.appendChild(el("td", "n", num(f[2])));
+      tr.appendChild(el("td", "n", pct(f[2])));
+      tr.appendChild(el("td", "n", num(f[3])));
+      tr.appendChild(el("td", "n", bytes(f[4])));
+      frag.appendChild(tr);
+    });
+    tbody.textContent = "";
+    tbody.appendChild(frag);
+    count.textContent = num(rows.length) + " of " + num(files.length) + " files";
+    more.hidden = rows.length <= shown.length;
+    more.textContent = "Show all " + num(rows.length);
+    Array.prototype.forEach.call(heads, function (h, i) {
+      h.textContent = labels[i] + (+h.dataset.k === sortKey ? (sortDesc ? " ↓" : " ↑") : "");
+    });
+  }
+  Array.prototype.forEach.call(heads, function (h) {
+    h.addEventListener("click", function () {
+      var k = +h.dataset.k;
+      if (k === sortKey) sortDesc = !sortDesc; else { sortKey = k; sortDesc = k >= 2; }
+      renderFiles();
+    });
+  });
+  q.addEventListener("input", renderFiles);
+  more.addEventListener("click", function () { showAll = true; renderFiles(); });
+  renderFiles();
+})();
+</script>
+</body></html>

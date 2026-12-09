@@ -24,7 +24,7 @@ func TestWalk(t *testing.T) {
 		".git/HEAD":                "ref",
 		"big.txt":                  strings.Repeat("a", MaxFileSize+1),
 	})
-	entries, skipped, err := Walk(root)
+	entries, skipped, err := Walk(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,5 +71,32 @@ func TestAIIgnore(t *testing.T) {
 	}
 	if !ms.Match("yarn.lock", false) || !ms.Match("gen", true) || !ms.Match("gen/a.go", false) || ms.Match("a.go", false) {
 		t.Error("unexpected match results")
+	}
+}
+
+// Files and folders in an AI ignore file are pruned like .gitignore ones.
+func TestWalkAIIgnore(t *testing.T) {
+	root := testutil.WriteTree(t, map[string]string{
+		".claudeignore": "*.lock\ngen/\n",
+		"a.go":          "package a\n",
+		"yarn.lock":     "x",
+		"sub/b.lock":    "x",
+		"gen/x.go":      "x",
+		"gen/deep/y.go": "x",
+	})
+	ms, _ := LoadAIIgnore(root)
+	entries, skipped, err := Walk(root, ms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Rel)
+	}
+	if want := []string{".claudeignore", "a.go"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if skipped.Ignored != 2 { // the two lock files; gen/ is pruned without reading
+		t.Errorf("skipped = %+v", skipped)
 	}
 }

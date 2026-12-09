@@ -1,17 +1,17 @@
 # codeweight
 
-**Find what makes your codebase heavy for AI coding tools, and fix it.**
+**See what makes your codebase heavy for AI coding tools.**
 
-`codeweight` scans a project, counts tokens the way LLMs do, and finds what wastes
-an AI assistant's context: lock files, generated and minified code, data pasted
-into source, giant files, sprawling folders, bloated agent instructions. Then it
-opens a local dashboard. Every finding says **what's wrong, how to fix it, and how
-many tokens the fix saves**.
+`codeweight` measures every file of a project the way an LLM sees it: **tokens**,
+lines, size and extension. It writes a single self-contained `index.html`
+(token map, breakdowns, sortable file list) and a Markdown `report.md`. There's
+no server and no dependencies; open the HTML file from disk or commit the
+Markdown.
 
 It is a single static binary. It works fully offline: no network calls, no CDN,
 and the tokenizer is embedded.
 
-![codeweight dashboard](docs/screenshot.png)
+![codeweight report](docs/screenshot.png)
 
 ## Install
 
@@ -38,146 +38,73 @@ Or download a binary for Linux, macOS or Windows (amd64/arm64) from
 ## Usage
 
 ```sh
-codeweight [path]                       # scan, start the dashboard, open the browser
-  --port 7777 --no-open --threshold 8000
-  --host 0.0.0.0 --allow-host dash.example.com   # serve beyond localhost, e.g. behind a proxy
-
-codeweight report [path] --format json|md|html -o file
-codeweight ci [path] --min-score 70     # exit 1 if the health score is below
-codeweight ignore [path]                # print a suggested .claudeignore
-codeweight cache clear [path]           # remove .codeweight/
+codeweight [path]          # same as `codeweight build [path]`
+codeweight build [path]    # write .codeweight/index.html and report.md
+codeweight serve [path]    # build, then open .codeweight/index.html in the browser
 ```
-
-Flags for every scanning command:
 
 | Flag | Meaning |
 |---|---|
-| `--threshold N` | token count at which a file is "large" (default 8000) |
-| `--fresh` | delete `.codeweight/cache/` first and recompute everything (history is kept) |
-| `--no-cache` | do not read or write `.codeweight/` (handy in CI) |
-| `-v, --verbose` | print scan and cache statistics to stderr |
+| `--no-history` | do not keep a copy in `.codeweight/history/` |
+| `-v, --verbose` | print scan statistics to stderr |
 
 Tokens are counted with the `o200k_base` encoding. If it cannot be loaded,
 codeweight falls back to a chars/4 estimate and says so.
 
-### What gets scanned
-
-codeweight respects `.gitignore` files, including nested ones. It always skips
-`.git`, `node_modules`, `vendor`, `dist`, `build`, `venv`/`.venv`, `__pycache__`
-and its own `.codeweight/`. It also skips symlinks, binary files (a NUL byte in
-the first 8 KB) and files over 5 MB.
-
-## Rules
-
-| Rule | Category | Flags | Tokens saved |
-|---|---|---|---|
-| `large-file` | size | files with ≥ `--threshold` tokens (error at 3×). Lock, generated and agent-config files are left to their own rules | tokens above the threshold |
-| `lock-file` | noise | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `go.sum`, `poetry.lock`, `Cargo.lock`, `Gemfile.lock`, `composer.lock`, … not excluded by an AI ignore file | the whole file |
-| `generated-or-minified` | noise | `.min.` in the name, a `Code generated … DO NOT EDIT` or `@generated` comment, or ≥ 5 KB with an average line over 300 chars | the whole file |
-| `embedded-data` | noise | in source files: base64 blobs, static inline SVG ≥ 1 KB, ≥ 50-line data literals, lines over 500 chars | estimated size of the embedded data |
-| `big-folder` | structure | folders with more than 100 direct files | cost of listing the folder |
-| `missing-ai-ignore` | config | no `.claudeignore` / `.cursorignore` / `.aiignore` while noise exists | sum of the noise |
-| `big-agent-config` | config | `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `GEMINI.md`, … over 2000 tokens (error at 2×) | tokens above the limit |
-
-Findings for files that an AI ignore file already excludes are dropped, because
-those files are already handled.
-
-## Health score
-
-Every finding adds a penalty to its category:
-
-```
-penalty = severityWeight × 100 × min(tokensSaved, totalTokens) / totalTokens  +  severityFloor
-```
-
-| severity | weight | floor |
-|---|---|---|
-| info  | 0.25 | 0.5 |
-| warn  | 1    | 1   |
-| error | 2    | 3   |
-
-- The floor counts small but real issues. Floors are capped at **15 per rule**, so
-  hundreds of tiny findings cannot zero a score on their own.
-- **Category score** = `100 − Σ penalties`, clamped to 0–100.
-- **Overall score** = the weighted mean of the category scores: size 30%, noise 30%,
-  config 25%, structure 15%, duplication 0% (no duplication rules yet).
-
-The formula lives in one function, `report.Score` in
-[`internal/report/score.go`](internal/report/score.go).
-
-## The `.codeweight/` cache
-
-Scanning creates `.codeweight/` in the project root. It contains a `.gitignore`
-with `*`, so it is never committed.
+## Output
 
 ```
 .codeweight/
-  meta.json          schema version, codeweight version, tokenizer, config hash
-  cache/files.json   per-file results: size, mtime, sha256, tokens, lines, findings
-  last-report.json   full report from the last run
-  history/           one summary per run (newest 30 kept)
-  lock               held while a run uses the cache
+  .gitignore            "*", so nothing here is committed by accident
+  index.html            the latest report
+  report.md             the latest report, as Markdown
+  history/
+    2026-12-09_15-04-05/
+      index.html        the report as it was at that build
+      report.md
 ```
 
-- If a file's size and mtime are unchanged, its cached entry is reused without
-  reading the file. If they changed but the sha256 matches, the entry is reused
-  too. Otherwise the file is re-analyzed. Entries for deleted files are dropped.
-- Project-wide rules always re-run, using the cached per-file data.
-- The whole cache is ignored when `meta.json` is missing or corrupt, or when the
-  schema version, codeweight version, tokenizer or rule configuration changes.
-- Writes are atomic (temp file + rename). If another run holds the lock,
-  codeweight waits about 2 s, then runs without the cache and warns. A
-  read-only project runs without the cache, with a notice. A corrupt cache is
-  rebuilt; it never crashes the tool.
+- `index.html` is one file. Its CSS, script and data are all inline, and it
+  never fetches anything, so it works when opened straight from disk. It shows:
+  - totals: tokens, files, lines, size
+  - a token map (treemap) that you can click to zoom into folders
+  - tokens, files, lines and size by extension and by top-level folder
+  - every file in a table you can sort and filter
+- `report.md` has the totals, the by-extension and by-folder tables, and the 25
+  largest files.
+- Every build is also saved in `history/<date>/`, and the newest 30 are kept. To
+  compare with an earlier run, open that folder's `index.html`.
 
-## Adding a rule
+### What gets scanned
 
-1. Create `internal/rules/<your_rule>.go` with a type that implements `Rule`:
+Ignored files and folders are **not counted at all**: they're not read and they
+don't appear in totals, the token map or any table. codeweight ignores:
 
-   ```go
-   type Rule interface {
-       ID() string
-       Category() string // size | noise | duplication | structure | config
-       Check(p *model.Project) []model.Finding
-   }
-   ```
-
-   If the rule only needs one file's content, also implement `FileRule`
-   (`CheckFile(f, content, cfg)`) and have `Check` return `collect(p, r.ID())`.
-   Its results are then cached per file. Project-wide rules implement only
-   `Check`; they re-run on every scan from the cached per-file data.
-2. Fill in every `Finding` field: a message, a concrete fix and an honest `TokensSaved`.
-3. Register it in `All()` in `internal/rules/rule.go`. Order matters only for rules
-   that read earlier findings.
-4. Add cases to the table in `internal/rules/rules_test.go`, with a testdata
-   project if you need one.
-5. Adding a rule changes the cache config hash, so old caches are rebuilt
-   automatically.
+- anything matched by `.gitignore`, including nested ones
+- anything matched by an AI ignore file in the project root: `.claudeignore`,
+  `.cursorignore` or `.aiignore`
+- `.git`, `node_modules`, `vendor`, `dist`, `build`, `venv`/`.venv`,
+  `__pycache__` and its own `.codeweight/`
+- symlinks, binary files (a NUL byte in the first 8 KB) and files over 5 MB
 
 ## Development
 
 ```sh
-make test      # go test -race ./... and web unit tests
-make lint      # go vet, golangci-lint, tsc
-make web       # rebuild the dashboard into web/dist (needs Node 22 + pnpm)
+make test      # go test -race ./...
+make lint      # go vet, golangci-lint
 make build     # build ./codeweight
 ```
 
-The dashboard is React, Vite and TypeScript, styled with StyleX and using
-TanStack Router, Query and Table. Its build output (`web/dist`) is committed and
-embedded with `embed.FS`, so `go install` works without Node. CI fails if
-`web/dist` is stale. For live UI work, run `codeweight . --no-open` and
-`pnpm --dir web dev`. Vite proxies `/api` to port 7777.
+The page template is [`internal/report/report.html`](internal/report/report.html):
+plain HTML, CSS and JavaScript, embedded in the binary and rendered with
+`html/template`.
 
 ## Roadmap
 
 - Function-level size via tree-sitter
-- Duplicate code detection (the `duplication` category)
+- Duplicate code detection
 - Import graph and a "context cost" per file
-- Circular dependency detection
 - Git churn hotspots
-- Config file (`.codeweight.yaml`) for thresholds and disabled rules
-- Score trend over time, using `.codeweight/history`
 
 ## License
 
