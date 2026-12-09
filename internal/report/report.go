@@ -23,6 +23,7 @@ type Report struct {
 	Files       []model.File  `json:"files"` // sorted by tokens, descending
 	Folders     []Breakdown   `json:"folders"`
 	Extensions  []Breakdown   `json:"extensions"`
+	Languages   []Language    `json:"languages"` // heaviest first
 	Stats       analyze.Stats `json:"stats"`
 	Warnings    []string      `json:"warnings,omitempty"`
 }
@@ -74,6 +75,7 @@ func Build(res *analyze.Result, tokenizer string, now time.Time) *Report {
 	sort.SliceStable(r.Files, func(i, j int) bool { return r.Files[i].Tokens > r.Files[j].Tokens })
 	r.Folders = sorted(folders)
 	r.Extensions = sorted(exts)
+	r.Languages = languages(r)
 	return r
 }
 

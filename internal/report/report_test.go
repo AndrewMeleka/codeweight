@@ -58,7 +58,7 @@ func TestMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := buf.String()
-	for _, want := range []string{"# codeweight report: heavy", "## By extension", "## By folder", "## Largest files", "| package-lock.json |"} {
+	for _, want := range []string{"# codeweight report: heavy", "## By extension", "## By folder", "## Languages", "## Largest files", "| package-lock.json |"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown lacks %q", want)
 		}
@@ -79,7 +79,7 @@ func TestHTMLSelfContained(t *testing.T) {
 			t.Errorf("html contains %q", bad)
 		}
 	}
-	for _, want := range []string{`<script type="application/json" id="data">`, "package-lock.json", "Token map"} {
+	for _, want := range []string{`<script type="application/json" id="data">`, "package-lock.json", "Token map", `id="metric"`, `class="lbar"`, "#00ADD8"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("html lacks %q", want)
 		}
@@ -99,5 +99,31 @@ func TestFormatters(t *testing.T) {
 	}
 	if Pct(1, 4) != "25.0%" || Pct(1, 0) != "0.0%" {
 		t.Error("Pct")
+	}
+}
+
+func TestLanguages(t *testing.T) {
+	r := build(t, "heavy")
+	var tokens int
+	byName := map[string]Language{}
+	for _, l := range r.Languages {
+		tokens += l.Tokens
+		byName[l.Name] = l
+	}
+	if tokens != r.Totals.Tokens {
+		t.Errorf("language tokens %d != total %d", tokens, r.Totals.Tokens)
+	}
+	if byName["Go"].Files != 3 || byName["Go"].Color != "#00ADD8" {
+		t.Errorf("Go = %+v", byName["Go"])
+	}
+	if byName["Lockfile"].Files != 2 { // package-lock.json and yarn.lock
+		t.Errorf("Lockfile = %+v", byName["Lockfile"])
+	}
+	many := make([]Language, 12)
+	for i := range many {
+		many[i] = Language{Name: string(rune('a' + i)), Tokens: 1, Pct: 1}
+	}
+	if b := barLanguages(many); len(b) != 9 || b[8].Name != "Other" || b[8].Tokens != 4 {
+		t.Errorf("barLanguages = %+v", b)
 	}
 }

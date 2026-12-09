@@ -71,6 +71,13 @@ func WriteMarkdown(w io.Writer, r *Report) error {
 				Pct(x.Tokens, r.Totals.Tokens), Num(x.Files), Num(x.Lines), Bytes(x.Bytes))
 		}
 	}
+	if len(r.Languages) > 0 {
+		b.WriteString("\n## Languages\n\n| Language | Tokens | % | Files | Lines | Size |\n|---|---:|---:|---:|---:|---:|\n")
+		for _, l := range barLanguages(r.Languages) {
+			fmt.Fprintf(&b, "| %s | %s | %.1f%% | %s | %s | %s |\n", mdEscape(l.Name), Num(l.Tokens), l.Pct,
+				Num(l.Files), Num(l.Lines), Bytes(l.Bytes))
+		}
+	}
 	breakdown("By extension", "Extension", r.Extensions)
 	breakdown("By folder", "Folder", r.Folders)
 
@@ -89,36 +96,41 @@ func WriteMarkdown(w io.Writer, r *Report) error {
 var htmlSource string
 
 var htmlTmpl = template.Must(template.New("report").Funcs(template.FuncMap{
-	"num":   Num[int],
-	"bytes": Bytes,
-	"pct":   Pct,
-	"bar": func(part, maxV int) string { // width for an inline bar, relative to the largest row
-		if maxV <= 0 {
-			return "0%"
-		}
-		return fmt.Sprintf("%.1f%%", 100*float64(part)/float64(maxV))
-	},
+	"num":     Num[int],
+	"bytes":   Bytes,
+	"pct":     Pct,
+	"langbar": barLanguages,
 }).Parse(htmlSource))
 
 // pageData is what report.html is executed with.
 type pageData struct {
 	*Report
-	// Data is embedded as JSON for the token map and the files table:
-	// files as [path, ext, tokens, lines, size] rows to keep the page small.
+	// Data is embedded as JSON for the map and the files table: files as
+	// [path, ext, tokens, lines, size, language index] rows to keep the page small.
 	Data pageJSON
 }
 
 type pageJSON struct {
-	Project string  `json:"project"`
-	Files   [][]any `json:"files"`
+	Project string `json:"project"`
+	// Langs are [name, colour] pairs; a file row's last value indexes them.
+	Langs [][2]string `json:"langs"`
+	Files [][]any     `json:"files"`
 }
 
 // WriteHTML renders r as a single self-contained HTML page: CSS, script and
 // data are inlined and nothing is fetched, so it works opened from disk.
 func WriteHTML(w io.Writer, r *Report) error {
 	d := pageData{Report: r, Data: pageJSON{Project: r.Project, Files: make([][]any, len(r.Files))}}
+	idx := map[string]int{}
 	for i, f := range r.Files {
-		d.Data.Files[i] = []any{f.Path, f.Ext, f.Tokens, f.Lines, f.Size}
+		l := languageOf(f.Path, f.Ext)
+		j, ok := idx[l.name]
+		if !ok {
+			j = len(d.Data.Langs)
+			idx[l.name] = j
+			d.Data.Langs = append(d.Data.Langs, [2]string{l.name, l.color})
+		}
+		d.Data.Files[i] = []any{f.Path, f.Ext, f.Tokens, f.Lines, f.Size, j}
 	}
 	return htmlTmpl.Execute(w, d)
 }

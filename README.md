@@ -4,7 +4,7 @@
 
 `codeweight` measures every file of a project the way an LLM sees it: **tokens**,
 lines, size and extension. It writes a single self-contained `index.html`
-(token map, breakdowns, sortable file list) and a Markdown `report.md`. There's
+(language bar, token map, sortable file list) and a Markdown `report.md`. There's
 no server and no dependencies; open the HTML file from disk or commit the
 Markdown.
 
@@ -67,10 +67,11 @@ codeweight falls back to a chars/4 estimate and says so.
 - `index.html` is one file. Its CSS, script and data are all inline, and it
   never fetches anything, so it works when opened straight from disk. It shows:
   - totals: tokens, files, lines, size
-  - a token map (treemap) that you can click to zoom into folders
-  - tokens, files, lines and size by extension and by top-level folder
-  - every file in a table you can sort and filter
-- `report.md` has the totals, the by-extension and by-folder tables, and the 25
+  - a GitHub-style language bar with each language's share of tokens
+  - a treemap sized by tokens, lines or size, that you can click to zoom into folders
+  - every file in a table you can sort and filter, with a bar for each file's
+    share; on narrow screens the table turns into cards
+- `report.md` has the totals, the language, by-extension and by-folder tables, and the 25
   largest files.
 - Every build is also saved in `history/<date>/`, and the newest 30 are kept. To
   compare with an earlier run, open that folder's `index.html`.
