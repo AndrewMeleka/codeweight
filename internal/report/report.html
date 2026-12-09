@@ -16,6 +16,8 @@ h2{margin:0;font-size:17px}
 .head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:36px 0 12px}
 select,input[type=search],button{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
 button,select{cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.pager{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:10px}
 label{display:inline-flex;gap:8px;align-items:center}
 .langs{margin-top:16px}
 .lbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);gap:2px}
@@ -87,7 +89,7 @@ footer{margin:40px 0 8px;font-size:12px}
 <label class="muted" id="sortm">Sort <select id="sortsel"><option value="2">Tokens</option><option value="3">Lines</option><option value="4">Size</option><option value="0">Path</option><option value="1">Ext</option></select></label>
 <span class="muted" id="count"></span></div>
 <table id="files"><thead><tr><th data-k="0">File</th><th data-k="1">Ext</th><th class="n" data-k="2">Tokens ↓</th><th class="n" id="pcth">% tokens</th><th class="n" data-k="3">Lines</th><th class="n" data-k="4">Size</th></tr></thead><tbody></tbody></table>
-<div class="tools" style="margin-top:10px"><button id="more" hidden></button></div>
+<div class="pager"><button id="prev">‹ Previous</button><span class="muted" id="range"></span><button id="next">Next ›</button></div>
 
 <footer class="muted">Skipped: {{num .Stats.Skipped.Ignored}} ignored, {{num .Stats.Skipped.Binary}} binary, {{num .Stats.Skipped.TooLarge}} too large, {{num .Stats.Skipped.Other}} other.</footer>
 </main>
@@ -271,9 +273,10 @@ footer{margin:40px 0 8px;font-size:12px}
 
   // ---- files table (cards on narrow screens). The bar and % follow the
   // sorted metric; sorting by path or extension shows tokens.
-  var LIMIT = 500, showAll = false, sortKey = TOK, sortDesc = true;
+  var PAGE = 10, page = 0, sortKey = TOK, sortDesc = true;
   var tbody = document.querySelector("#files tbody"), q = document.getElementById("q");
-  var more = document.getElementById("more"), count = document.getElementById("count");
+  var prev = document.getElementById("prev"), next = document.getElementById("next");
+  var range = document.getElementById("range"), count = document.getElementById("count");
   var sortSel = document.getElementById("sortsel"), pctHead = document.getElementById("pcth");
   var heads = document.querySelectorAll("#files th[data-k]");
   var labels = Array.prototype.map.call(heads, function (h) { return h.textContent.replace(/ [↑↓]$/, ""); });
@@ -293,7 +296,9 @@ footer{margin:40px 0 8px;font-size:12px}
     var bm = sortKey >= TOK ? sortKey : TOK, max = 0;
     rows.forEach(function (f) { if (f[bm] > max) max = f[bm]; });
     pctHead.textContent = "% " + NAMES[bm];
-    var shown = showAll ? rows : rows.slice(0, LIMIT), frag = document.createDocumentFragment();
+    var pages = Math.max(1, Math.ceil(rows.length / PAGE));
+    page = Math.min(page, pages - 1);
+    var shown = rows.slice(page * PAGE, (page + 1) * PAGE), frag = document.createDocumentFragment();
     shown.forEach(function (f) {
       var tr = document.createElement("tr");
       var p = cell(tr, "p", null), bar = el("i");
@@ -312,8 +317,9 @@ footer{margin:40px 0 8px;font-size:12px}
     tbody.textContent = "";
     tbody.appendChild(frag);
     count.textContent = num(rows.length) + " of " + num(files.length) + " files";
-    more.hidden = rows.length <= shown.length;
-    more.textContent = "Show all " + num(rows.length);
+    range.textContent = rows.length ? num(page * PAGE + 1) + "–" + num(page * PAGE + shown.length) + " of " + num(rows.length) : "No files";
+    prev.disabled = page === 0;
+    next.disabled = page >= pages - 1;
     sortSel.value = String(sortKey);
     Array.prototype.forEach.call(heads, function (h, i) {
       h.textContent = labels[i] + (+h.dataset.k === sortKey ? (sortDesc ? " ↓" : " ↑") : "");
@@ -321,14 +327,16 @@ footer{margin:40px 0 8px;font-size:12px}
   }
   function sortBy(k) {
     if (k === sortKey) sortDesc = !sortDesc; else { sortKey = k; sortDesc = k >= TOK; }
+    page = 0;
     renderFiles();
   }
   Array.prototype.forEach.call(heads, function (h) {
     h.addEventListener("click", function () { sortBy(+h.dataset.k); });
   });
-  sortSel.addEventListener("change", function () { sortKey = +sortSel.value; sortDesc = sortKey >= TOK; renderFiles(); });
-  q.addEventListener("input", renderFiles);
-  more.addEventListener("click", function () { showAll = true; renderFiles(); });
+  sortSel.addEventListener("change", function () { sortKey = +sortSel.value; sortDesc = sortKey >= TOK; page = 0; renderFiles(); });
+  q.addEventListener("input", function () { page = 0; renderFiles(); });
+  prev.addEventListener("click", function () { page--; renderFiles(); });
+  next.addEventListener("click", function () { page++; renderFiles(); });
   renderFiles();
 })();
 </script>
